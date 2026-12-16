@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>New Asset Inventory</title>
+<meta name="claude:search" content="A phone-friendly shared tool for IT teams to register new laptops by office location. Choose Mumbai, Bengaluru, Chennai or Gurugram, tap Scan, photograph the QR code or barcode on the laptop or box, and the serial number is read into the form. Everyone's scans go into one shared list that can be downloaded as an Excel file. Also called asset intake or serial number logger.">
+<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--bg:#f4f5f8;--card:#fff;--ink:#1b2130;--mut:#667085;--line:#dde1e9;--acc:#1f5fd6;--ok:#12775a;--bad:#c0392b}
+@media(prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1c212a;--ink:#e8ebf1;--mut:#98a2b5;--line:#2c3340;--acc:#6b9bff;--ok:#4cc9a0;--bad:#ff7b6b}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--ink);padding-bottom:40px}
+.wrap{max-width:640px;margin:auto;padding:12px}
+h1{font-size:18px;margin:6px 0 12px}
+h2{font-size:14px;margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+button{font:inherit;padding:10px 14px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button.p{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}
+button.big{width:100%;padding:18px;font-size:17px}
+button.s{padding:5px 9px;font-size:12px}
+button:disabled{opacity:.5}
+input,select{font:inherit;width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+label{display:block;font-size:12px;color:var(--mut);margin-bottom:3px}
+.row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
+.msg{font-size:13px;color:var(--mut);margin-top:8px;min-height:18px}.ok{color:var(--ok)}.bad{color:var(--bad)}
+.chip{border:1px solid var(--line);border-radius:9px;padding:8px;margin-top:8px;background:var(--bg)}
+.chip code{display:block;word-break:break-all;font-size:13px;margin-bottom:6px}
+.chip .b{display:flex;gap:6px;flex-wrap:wrap}
+.item{border-top:1px solid var(--line);padding:9px 0;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.item small{color:var(--mut);display:block}
+.f{margin-bottom:10px}
+#prev{max-width:100%;border-radius:8px;margin-top:8px;display:none}
+#sum{font-size:13px;color:var(--mut);margin-bottom:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>New Asset Inventory</h1>
+
+<div class="card">
+  <label>Your location *</label>
+  <select id="loc"><option value="">Select location…</option><option>Mumbai</option><option>Bengaluru</option><option>Chennai</option><option>Gurugram</option></select>
+</div>
+
+<div class="card">
+  <h2>1 · Scan</h2>
+  <button class="p big" id="scan">Scan laptop QR / barcode</button>
+  <input type="file" id="pic" accept="image/*" capture="environment" hidden>
+  <img id="prev" alt="Last scanned photo">
+  <canvas id="cv" hidden></canvas>
+  <div class="msg" id="smsg">Opens your camera. Photograph the QR code or barcode on the box or under the laptop. One photo per label.</div>
+  <div id="chips"></div>
+  <div style="margin-top:10px"><label>Using a USB/Bluetooth scanner? Tap here and scan</label><input id="wedge" placeholder="scan appears here"></div>
+</div>
+
+<div class="card">
+  <h2>2 · Confirm and add</h2>
+  <form id="f">
+    <div class="f"><label>Serial number *</label><input name="serial" required autocapitalize="characters"></div>
+    <div class="f"><label>Model</label><input name="model"></div>
+    <div class="row"><button class="p" type="submit" id="addBtn">Add to list</button><button type="button" id="clearf">Clear</button></div>
+  </form>
+  <div class="msg" id="fmsg"></div>
+</div>
+
+<div class="card">
+  <h2>New Asset Inventory list <span id="count" style="color:var(--mut);font-weight:400"></span></h2>
+  <div id="sum"></div>
+  <div style="margin-bottom:8px"><label>View location</label><select id="flt"><option value="">All locations</option><option>Mumbai</option><option>Bengaluru</option><option>Chennai</option><option>Gurugram</option></select></div>
+  <div class="row"><button id="pvBtn">Preview file</button><button class="p" id="xl">Download Excel</button><button id="cp">Copy for Excel</button></div>
+  <div class="msg" id="emsg"></div>
+  <div id="pv" style="display:none;overflow-x:auto;border:1px solid var(--line);border-radius:8px;margin-top:8px"></div>
+  <div id="list"></div>
+</div>
+</div>
+
+<script>
+const COLS=[["serial","Serial Number"],["model","Model"],["loc","Location"]];
+const $=id=>document.getElementById(id);
+const F=()=>$("f").elements;
+let list=[],db=null,mode="loading";
+const LOCS=["Mumbai","Bengaluru","Chennai","Gurugram"];
+
+/* location is remembered on this phone */
+try{const l=localStorage.getItem("assetScannerLoc");if(LOCS.includes(l))$("loc").value=l}catch(e){}
+$("loc").onchange=()=>{try{localStorage.setItem("assetScannerLoc",$("loc").value)}catch(e){}};
+
+/* ----- storage: Supabase (shared list) ----- */
+/* PASTE YOUR OWN VALUES HERE (Supabase > Project Settings > API) */
+const SUPABASE_URL="https://nxfsoraqzsrenktghlru.supabase.co";
+const SUPABASE_KEY="sb_publishable_UB76qxstx3KDuRwaIovSog_XF2SeB5E";
+let sb=null;
+function shown(){const f=$("flt").value;return f?list.filter(a=>a.loc==f):list.slice()}
+function renderList(){
+  const v=shown();
+  $("count").textContent="("+v.length+(v.length!=list.length?" of "+list.length:"")+")";
+  const c={};list.forEach(a=>c[a.loc||"?"]=(c[a.loc||"?"]||0)+1);
+  $("sum").textContent=LOCS.filter(l=>c[l]).map(l=>l+" "+c[l]).join(" · ");
+  const box=$("list");box.textContent="";
+  if(!v.length){const e=document.createElement("div");e.className="msg";e.textContent="No assets added for this location yet.";box.append(e)}
+  v.forEach(a=>{
+    const d=document.createElement("div");d.className="item";
+    const t=document.createElement("div");
+    const b=document.createElement("b");b.textContent=a.serial;
+    const s=document.createElement("small");s.textContent=[a.model,a.loc].filter(Boolean).join(" · ");
+    t.append(b,s);
+    d.append(t);box.append(d);
+  });
+}
+function setList(arr){list=arr.sort((a,b)=>(b.ts||0)-(a.ts||0));renderList();if($("pv").style.display!="none")renderPreview()}
+function renderPreview(){
+  const pv=$("pv");pv.textContent="";
+  const t=document.createElement("table");t.style.cssText="width:100%;border-collapse:collapse;font-size:13px";
+  const data=rows();
+  data.forEach((r,i)=>{
+    const tr=document.createElement("tr");
+    [i?String(i):"#"].concat(r).forEach(v=>{
+      const c=document.createElement(i?"td":"th");c.textContent=v;
+      c.style.cssText="text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap"+(i?"":";background:var(--bg);color:var(--mut);font-size:12px");
+      tr.append(c);
+    });
+    t.append(tr);
+  });
+  if(data.length==1){const tr=document.createElement("tr"),c=document.createElement("td");c.colSpan=4;c.textContent="No assets yet.";c.style.cssText="padding:10px;color:var(--mut)";tr.append(c);t.append(tr)}
+  pv.append(t);
+}
+function togglePreview(){
+  const pv=$("pv"),open=pv.style.display=="none";
+  pv.style.display=open?"block":"none";$("pvBtn").textContent=open?"Hide preview":"Preview file";
+  if(open)renderPreview();
+}
+async function loadList(){
+  const {data,error}=await sb.from("assets").select("serial,model,loc,created_at").order("created_at",{ascending:false}).limit(5000);
+  if(error){$("emsg").className="msg bad";$("emsg").textContent="Could not load the list: "+error.message;return}
+  setList(data.map(r=>({serial:r.serial,model:r.model||"",loc:r.loc,ts:Date.parse(r.created_at)})));
+}
+async function init(){
+  if(SUPABASE_URL.startsWith("PASTE")){$("emsg").className="msg bad";$("emsg").textContent="Setup needed: add your Supabase URL and key in index.html (see README).";return}
+  sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+  await loadList();
+  setInterval(loadList,15000); // pick up scans from other offices
+}
+async function addAsset(o){
+  if(!sb)throw new Error("not configured");
+  const {error}=await sb.from("assets").insert({serial:o.serial,model:o.model,loc:o.loc});
+  if(error){
+    if(error.code=="23505"){
+      const {data}=await sb.from("assets").select("loc").eq("serial",o.serial).maybeSingle();
+      return {dup:{loc:data&&data.loc}};
+    }
+    throw error;
+  }
+  await loadList();return {};
+}
+
+/* ----- decoding ----- */
+const cv=$("cv");
+const hints=new Map();hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
+const zx=new ZXing.MultiFormatReader();zx.setHints(hints);
+const native=("BarcodeDetector" in window)?new BarcodeDetector():null;
+async function decode(canvas){
+  const out=new Set();
+  if(native){try{(await native.detect(canvas)).forEach(b=>out.add(b.rawValue))}catch(e){}}
+  if(!out.size){
+    const W=canvas.width,H=canvas.height;
+    const tries=[[0,0,W,H],[0,0,W*.6,H],[W*.4,0,W*.6,H],[0,0,W,H*.6],[0,H*.4,W,H*.6]];
+    for(const [x,y,w,h] of tries){
+      const c=document.createElement("canvas");c.width=Math.min(w,1800);c.height=Math.round(c.width*h/w);
+      c.getContext("2d").drawImage(canvas,x,y,w,h,0,0,c.width,c.height);
+      try{const r=zx.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(c))));out.add(r.getText());break}catch(e){}
+    }
+  }
+  return [...out];
+}
+function candidates(raw){
+  const v=raw.trim(),c=[v];
+  try{const u=new URL(v);u.searchParams.forEach(x=>c.push(x));u.pathname.split("/").filter(Boolean).forEach(x=>c.push(x))}catch(e){}
+  for(const m of v.matchAll(/(?:S\/?N|SN|Serial|Service\s*Tag|SVC)\s*[:=#-]?\s*([A-Z0-9]{6,20})/gi))c.push(m[1]);
+  return [...new Set(c)].filter(x=>x.length>=4&&x.length<=120);
+}
+const found=new Set();
+function addCode(raw){
+  raw=raw.trim();if(!raw||found.has(raw))return;found.add(raw);
+  const best=candidates(raw).find(x=>/^[A-Z0-9]{6,20}$/i.test(x)&&/\d/.test(x)&&/[A-Z]/i.test(x))||"";
+  if(best&&!F().serial.value)F().serial.value=best.toUpperCase();
+  const chip=document.createElement("div");chip.className="chip";
+  const code=document.createElement("code");code.textContent=raw;chip.append(code);
+  const bar=document.createElement("div");bar.className="b";
+  [["serial","→ Serial"],["model","→ Model"]].forEach(([k,l])=>{
+    const btn=document.createElement("button");btn.type="button";btn.className="s";btn.textContent=l;
+    btn.onclick=()=>{F()[k].value=(k=="serial"&&best)?best.toUpperCase():raw};
+    bar.append(btn);
+  });
+  chip.append(bar);$("chips").append(chip);
+}
+
+/* ----- scan ----- */
+$("scan").onclick=()=>$("pic").click();
+$("pic").onchange=e=>{
+  const file=e.target.files[0];if(!file)return;
+  $("smsg").className="msg";$("smsg").textContent="Reading…";
+  const img=new Image();
+  img.onload=async()=>{
+    const s=Math.min(1,2400/Math.max(img.width,img.height));
+    cv.width=Math.round(img.width*s);cv.height=Math.round(img.height*s);
+    cv.getContext("2d").drawImage(img,0,0,cv.width,cv.height);
+    $("prev").src=img.src;$("prev").style.display="block";
+    const r=await decode(cv);
+    if(r.length){r.forEach(addCode);$("smsg").className="msg ok";$("smsg").textContent=r.length+" code(s) read. Check the serial number against the label."}
+    else{$("smsg").className="msg bad";$("smsg").textContent="No code found. Move closer, avoid glare, keep the code flat and sharp, then scan again. You can also type the serial."}
+  };
+  img.src=URL.createObjectURL(file);e.target.value="";
+};
+$("wedge").addEventListener("keydown",e=>{if(e.key=="Enter"){e.preventDefault();addCode(e.target.value);e.target.value=""}});
+
+/* ----- add ----- */
+function resetForm(){$("f").reset();found.clear();$("chips").textContent="";$("prev").style.display="none"}
+$("f").onsubmit=async e=>{
+  e.preventDefault();
+  if(!$("loc").value){$("fmsg").className="msg bad";$("fmsg").textContent="Select your location first.";$("loc").focus();return}
+  const o={serial:F().serial.value.trim().toUpperCase(),model:F().model.value.trim(),loc:$("loc").value,ts:Date.now()};
+  $("addBtn").disabled=true;
+  try{
+    const r=await addAsset(o);
+    if(r.dup){$("fmsg").className="msg bad";$("fmsg").textContent=o.serial+" is already in the list"+(r.dup.loc?" ("+r.dup.loc+")":"")+"."}
+    else{$("fmsg").className="msg ok";$("fmsg").textContent="Added "+o.serial+" to "+o.loc+". Scan the next laptop.";resetForm();$("smsg").className="msg";$("smsg").textContent="Ready for the next scan."}
+  }catch(err){$("fmsg").className="msg bad";$("fmsg").textContent="Could not save. You may need edit access to this page."}
+  $("addBtn").disabled=false;
+};
+$("clearf").onclick=()=>{resetForm();$("fmsg").textContent=""};
+
+$("pvBtn").onclick=togglePreview;
+$("flt").onchange=()=>{renderList();if($("pv").style.display!="none")renderPreview()};
+/* ----- export ----- */
+function rows(){return [COLS.map(c=>c[1])].concat(shown().sort((a,b)=>(a.loc||"").localeCompare(b.loc||"")||(a.ts||0)-(b.ts||0)).map(a=>COLS.map(c=>a[c[0]]||"")))}
+$("xl").onclick=async()=>{
+  if(!shown().length){$("emsg").className="msg bad";$("emsg").textContent="Nothing to export yet.";return}
+  const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(rows());
+  ws["!cols"]=[{wch:22},{wch:30},{wch:14}];XLSX.utils.book_append_sheet(wb,ws,"New Asset Inventory");
+  const name="New-Asset-Inventory-"+new Date().toISOString().slice(0,10)+".xlsx";
+  try{XLSX.writeFile(wb,name);$("emsg").className="msg ok";$("emsg").textContent="Excel file downloaded."}
+  catch(err){$("emsg").className="msg bad";$("emsg").textContent="Download failed. Use Copy for Excel and paste into a sheet."}
+};
+$("cp").onclick=async()=>{
+  if(!shown().length)return;
+  const tsv=rows().map(r=>r.map(c=>String(c).replace(/[\t\r\n]+/g," ")).join("\t")).join("\n");
+  try{await navigator.clipboard.writeText(tsv);$("emsg").className="msg ok";$("emsg").textContent="Copied. Paste into Excel or Google Sheets."}
+  catch(e){$("emsg").className="msg bad";$("emsg").textContent="Copy was blocked by the browser."}
+};
+init();
+</script>
+</body>
+</html>
