@@ -172,18 +172,9 @@ function handleCode(raw,fmt){
   raw=String(raw).trim();if(!raw||found.has(raw))return;found.add(raw);
   const c=classify(raw);
   if(c)setField(c[0],c[1],"barcode");
-  const chip=document.createElement("div");chip.className="chip";
-  const code=document.createElement("code");
-  code.textContent=raw+(fmt?"  ("+fmt+")":"")+(c?"  → "+c[0]:/^https?:/i.test(raw)?"  (link, ignored)":"");
-  chip.append(code);
-  const bar=document.createElement("div");bar.className="b";
-  [["serial","Serial"],["model","Model"],["part","Part no"],["mac","MAC"]].forEach(([k,l])=>{
-    const b=document.createElement("button");b.type="button";b.className="s";b.textContent="→ "+l;
-    b.onclick=()=>{F()[k].value=raw.toUpperCase();src[k]="manual";refreshFlags()};
-    bar.append(b);
-  });
-  chip.append(bar);$("chips").append(chip);
-  $("smsg").className="msg ok";$("smsg").textContent="Found "+found.size+" code(s).";
+  const names={serial:"Serial",model:"Model",part:"Part no",mac:"MAC"};
+  const got=Object.keys(names).filter(k=>src[k]=="barcode").map(k=>names[k]);
+  $("smsg").className="msg ok";$("smsg").textContent=got.length?("Read: "+got.join(", ")+"."):"Scanning… keep the label steady.";
   if(allFound()&&stream)stopLive("All four details found. Camera stopped.");
 }
 const allFound=()=>["serial","model","part","mac"].every(k=>src[k]=="barcode");
