@@ -26,3 +26,7 @@ create policy "add assets" on public.assets for insert with check (
   and length(coalesce(storage,'')) <= 60
   and length(coalesce(os,''))      <= 60
 );
+
+-- Let the website read and add rows (needed on newer Supabase projects)
+grant usage on schema public to anon, authenticated;
+grant select, insert on table public.assets to anon, authenticated;

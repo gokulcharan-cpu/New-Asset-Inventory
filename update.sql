@@ -25,3 +25,7 @@ create policy "add assets" on public.assets for insert with check (
 );
 
 notify pgrst, 'reload schema';
+
+-- Let the website read and add rows (needed on newer Supabase projects)
+grant usage on schema public to anon, authenticated;
+grant select, insert on table public.assets to anon, authenticated;
