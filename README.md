@@ -1,6 +1,6 @@
 # New Asset Inventory
 
-Scan a laptop box label with a phone. Serial number, part number and MAC are read from the barcodes; model, CPU, RAM, storage and OS are read from the printed text. Everything goes into one shared list that can be previewed and downloaded as Excel.
+Scan a laptop box label with a phone. Serial number, part number and MAC are read from the barcodes; the model is read from the printed text when its barcode cannot be read. Everything goes into one shared list that can be previewed and downloaded as Excel.
 
 ## Update an existing site (do these in order)
 1. **Database first.** Supabase > SQL Editor > New query > paste `update.sql` > Run.
@@ -14,7 +14,7 @@ Do the database step before the page. If the page goes live first, adding assets
 - **Live scan:** allow the camera, point at the label and move slowly along the barcodes. Serial, Model, Part no and MAC tick as each is read, and the camera stops when all four are found.
 - **Take photo:** one clear, flat, well-lit photo of the label. Fields are filled from the barcodes first, then the printed text.
 - **Orange fields** were read from printed text and can contain mistakes (for example S read as 5). Compare them with the label before adding.
-- **Read specs from label text** can be tapped again, for example after a live scan.
+- **Read model from label text** can be tapped again, for example after a live scan.
 - The QR code on many boxes is only a shop or support link. It carries no asset details, so the page ignores it.
 
 ## Notes

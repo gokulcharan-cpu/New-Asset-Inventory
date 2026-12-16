@@ -63,7 +63,7 @@ label{display:block;font-size:12px;color:var(--mut);margin-bottom:3px}
   <canvas id="cv" hidden></canvas>
   <div class="pills" id="pills"><span class="pill" data-k="serial">Serial</span><span class="pill" data-k="model">Model</span><span class="pill" data-k="part">Part no</span><span class="pill" data-k="mac">MAC</span></div>
   <div class="msg" id="smsg">Live scan: point the camera at the label and slowly move along the barcodes until all four tick. Or take one clear photo of the label.</div>
-  <div class="row" style="margin-top:8px"><button id="ocrBtn" disabled>Read specs from label text</button></div>
+  <div class="row" style="margin-top:8px"><button id="ocrBtn" disabled>Read model from label text</button></div>
   <div id="chips"></div>
   <div style="margin-top:10px"><label>Using a USB/Bluetooth scanner? Tap here and scan</label><input id="wedge" placeholder="scan appears here"></div>
 </div>
@@ -75,10 +75,6 @@ label{display:block;font-size:12px;color:var(--mut);margin-bottom:3px}
     <div class="full"><label>Model</label><input name="model"></div>
     <div><label>Part no</label><input name="part"></div>
     <div><label>MAC address</label><input name="mac"></div>
-    <div><label>CPU</label><input name="cpu"></div>
-    <div><label>RAM</label><input name="ram"></div>
-    <div><label>Storage</label><input name="storage"></div>
-    <div><label>OS</label><input name="os"></div>
     <div class="full hint" id="hint">Fields with an orange border were read from printed text, which can contain mistakes. Check them against the label.</div>
     <div class="full row"><button class="p" type="submit" id="addBtn">Add to list</button><button type="button" id="clearf">Clear</button></div>
   </form>
@@ -101,8 +97,8 @@ label{display:block;font-size:12px;color:var(--mut);margin-bottom:3px}
 const SUPABASE_URL="https://nxfsoraqzsrenktghlru.supabase.co";
 const SUPABASE_KEY="sb_publishable_UB76qxstx3KDuRwaIovSog_XF2SeB5E";
 const LOCS=["Mumbai","Bengaluru","Chennai","Gurugram"];
-const FIELDS=["serial","model","part","mac","cpu","ram","storage","os"];
-const COLS=[["serial","Serial Number"],["model","Model"],["part","Part No"],["mac","MAC Address"],["cpu","CPU"],["ram","RAM"],["storage","Storage"],["os","OS"],["loc","Location"],["date","Scanned On"]];
+const FIELDS=["serial","model","part","mac"];
+const COLS=[["serial","Serial Number"],["model","Model"],["part","Part No"],["mac","MAC Address"],["loc","Location"],["date","Scanned On"]];
 
 /* ============ pure helpers (sorting codes and reading label text) ============ */
 //PURE-START
@@ -217,7 +213,7 @@ $("pic").onchange=e=>{
     await deepScan();
     const miss=["serial","model","part","mac"].filter(k=>src[k]!="barcode");
     $("smsg").className="msg "+(miss.length?"":"ok");
-    $("smsg").textContent=miss.length?("Barcodes read. Not found: "+miss.join(", ")+". Tap 'Read specs from label text', scan again closer, or type them in."):"All four barcodes read.";
+    $("smsg").textContent=miss.length?("Barcodes read. Not found: "+miss.join(", ")+". Tap 'Read model from label text', scan again closer, or type them in."):"All four barcodes read.";
     if(!$("ocrBtn").disabled)runOCR(true);
   };
   img.src=URL.createObjectURL(file);e.target.value="";
@@ -300,7 +296,7 @@ async function runOCR(auto){
     if(r.hits<3){const r2=await readBands(false);if(r2.hits>r.hits)r=r2}   // black text on a light label
     const text=r.txt;
     const o=parseLabelText(text);let n=0;
-    ["cpu","ram","storage","os","model","part","serial","mac"].forEach(k=>{if(o[k]&&setField(k,o[k],"ocr"))n++});
+    ["model","part","serial","mac"].forEach(k=>{if(o[k]&&setField(k,o[k],"ocr"))n++});
     $("smsg").className="msg "+(n?"ok":"");
     $("smsg").textContent=n?("Filled "+n+" field(s) from the label text. Check the orange ones against the label."):"Could not read any extra text. You can type the details in.";
   }catch(e){
@@ -359,7 +355,7 @@ $("pvBtn").onclick=()=>{
 $("flt").onchange=()=>{renderList();if($("pv").style.display!="none")renderPreview()};
 
 /* ============ Supabase ============ */
-const SELECT="serial,model,part,mac,cpu,ram,storage,os,loc,created_at";
+const SELECT="serial,model,part,mac,loc,created_at";
 let legacyDb=false;   // true until update.sql has been run in Supabase
 async function loadList(){
   const q=cols=>sb.from("assets").select(cols).order("created_at",{ascending:false}).limit(5000);
@@ -424,7 +420,7 @@ $("clearf").onclick=()=>{resetForm();$("fmsg").textContent=""};
 $("xl").onclick=()=>{
   if(!shown().length){$("emsg").className="msg bad";$("emsg").textContent="Nothing to export yet.";return}
   const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(rows());
-  ws["!cols"]=[{wch:20},{wch:22},{wch:20},{wch:15},{wch:20},{wch:10},{wch:12},{wch:16},{wch:12},{wch:12}];
+  ws["!cols"]=[{wch:20},{wch:22},{wch:20},{wch:15},{wch:12},{wch:12}];
   XLSX.utils.book_append_sheet(wb,ws,"New Asset Inventory");
   const name="New-Asset-Inventory-"+new Date().toISOString().slice(0,10)+".xlsx";
   try{XLSX.writeFile(wb,name);$("emsg").className="msg ok";$("emsg").textContent="Excel file downloaded."}
