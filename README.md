@@ -1,37 +1,22 @@
 # New Asset Inventory
 
-Phone-friendly page to scan laptop QR/barcodes, pick a location (Mumbai, Bengaluru, Chennai, Gurugram) and save serial + model to one shared list. Anyone with the link can view the list, preview it and download Excel.
+Scan a laptop box label with a phone. Serial number, part number and MAC are read from the barcodes; model, CPU, RAM, storage and OS are read from the printed text. Everything goes into one shared list that can be previewed and downloaded as Excel.
 
-Files: `index.html` (the whole site), `setup.sql` (database table).
+## Update an existing site (do these in order)
+1. **Database first.** Supabase > SQL Editor > New query > paste `update.sql` > Run.
+2. **Then the page.** Replace `index.html` in your GitHub repository with the new one (it already has your Supabase URL and key):
+   - GitHub > your repository > click `index.html` > pencil icon (Edit) > select all, paste the new contents > Commit changes. Or in VS Code replace the file and run `git add .`, `git commit -m "scan all details"`, `git push`.
+3. Wait about a minute, then reload the site on the phone (close the tab and reopen if it still looks old).
 
-## 1. Create the database (Supabase, free)
-1. Go to supabase.com, sign in, click **New project**. Pick a name and region (Mumbai/Singapore), set a database password, create.
-2. Open **SQL Editor > New query**, paste the contents of `setup.sql`, click **Run**.
-3. Open **Project Settings > API**. Copy the **Project URL** and the **anon public** key.
-   (Never use the `service_role` key in the website.)
+Do the database step before the page. If the page goes live first, adding assets shows "The database needs the update" until `update.sql` is run.
 
-## 2. Put the keys in the page
-1. Open this folder in VS Code.
-2. In `index.html`, find `SUPABASE_URL` and `SUPABASE_KEY` and paste your two values between the quotes.
-3. Test locally: install the "Live Server" extension, right-click `index.html`, **Open with Live Server**. Add a test asset and check it appears.
-
-## 3. Publish on GitHub Pages (free, gives an https link)
-1. Create a GitHub repository (private is fine if your plan supports Pages on private repos, otherwise public).
-2. In the VS Code terminal, inside this folder:
-   ```
-   git init
-   git add .
-   git commit -m "New Asset Inventory"
-   git branch -M main
-   git remote add origin https://github.com/<your-username>/<repo-name>.git
-   git push -u origin main
-   ```
-3. On GitHub: **Settings > Pages > Build and deployment > Source: Deploy from a branch > Branch: main, folder / (root) > Save**.
-4. After a minute the site is live at `https://<your-username>.github.io/<repo-name>/`. Open it on your phone, allow the camera, and share that link with the offices.
+## Using it
+- **Live scan:** allow the camera, point at the label and move slowly along the barcodes. Serial, Model, Part no and MAC tick as each is read, and the camera stops when all four are found.
+- **Take photo:** one clear, flat, well-lit photo of the label. Fields are filled from the barcodes first, then the printed text.
+- **Orange fields** were read from printed text and can contain mistakes (for example S read as 5). Compare them with the label before adding.
+- **Read specs from label text** can be tapped again, for example after a live scan.
+- The QR code on many boxes is only a shop or support link. It carries no asset details, so the page ignores it.
 
 ## Notes
-- The link is open: anyone who has it can view the list and add assets. Share it only inside Uniqus. For staff-only access, host it on Azure Static Web Apps with Microsoft sign-in instead.
-- The anon key is meant to be in the page; the table's row-level security rules in `setup.sql` are what limit access. Do not loosen them.
-- Edits and deletes are done in Supabase (**Table Editor > assets**), which also lets you export CSV.
-- Free Supabase projects pause after a week of no use; opening the dashboard wakes them.
-- The camera scan uses the phone's camera app (one photo per label). The page works on HTTPS only, which GitHub Pages provides.
+- The first time text reading runs, the phone downloads about 10 MB, so it is slower. After that it is faster.
+- Anyone with the site link can view the list and add assets. Edits and deletes are done in Supabase (Table Editor > assets).

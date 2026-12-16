@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>New Asset Inventory</title>
-<meta name="claude:search" content="A phone-friendly shared tool for IT teams to register new laptops by office location. Choose Mumbai, Bengaluru, Chennai or Gurugram, tap Scan, photograph the QR code or barcode on the laptop or box, and the serial number is read into the form. Everyone's scans go into one shared list that can be downloaded as an Excel file. Also called asset intake or serial number logger.">
-<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/zxing-wasm@3.1.9/dist/iife/reader/index.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
-:root{--bg:#f4f5f8;--card:#fff;--ink:#1b2130;--mut:#667085;--line:#dde1e9;--acc:#1f5fd6;--ok:#12775a;--bad:#c0392b}
-@media(prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1c212a;--ink:#e8ebf1;--mut:#98a2b5;--line:#2c3340;--acc:#6b9bff;--ok:#4cc9a0;--bad:#ff7b6b}}
+:root{--bg:#f4f5f8;--card:#fff;--ink:#1b2130;--mut:#667085;--line:#dde1e9;--acc:#1f5fd6;--ok:#12775a;--bad:#c0392b;--warn:#b7791f}
+@media(prefers-color-scheme:dark){:root{--bg:#12151b;--card:#1c212a;--ink:#e8ebf1;--mut:#98a2b5;--line:#2c3340;--acc:#6b9bff;--ok:#4cc9a0;--bad:#ff7b6b;--warn:#e9b44c}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 *{box-sizing:border-box}
 body{margin:0;font:15px/1.4 system-ui,sans-serif;background:var(--bg);color:var(--ink);padding-bottom:40px}
@@ -20,21 +20,26 @@ h2{font-size:14px;margin:0 0 10px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
 button{font:inherit;padding:10px 14px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
 button.p{background:var(--acc);color:#fff;border-color:var(--acc);font-weight:600}
-button.big{width:100%;padding:18px;font-size:17px}
 button.s{padding:5px 9px;font-size:12px}
 button:disabled{opacity:.5}
 input,select{font:inherit;width:100%;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+input.chk{border-color:var(--warn)}
 label{display:block;font-size:12px;color:var(--mut);margin-bottom:3px}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:10px}.full{grid-column:1/3}
 .row{display:flex;gap:8px;flex-wrap:wrap}.row>*{flex:1}
 .msg{font-size:13px;color:var(--mut);margin-top:8px;min-height:18px}.ok{color:var(--ok)}.bad{color:var(--bad)}
 .chip{border:1px solid var(--line);border-radius:9px;padding:8px;margin-top:8px;background:var(--bg)}
 .chip code{display:block;word-break:break-all;font-size:13px;margin-bottom:6px}
 .chip .b{display:flex;gap:6px;flex-wrap:wrap}
-.item{border-top:1px solid var(--line);padding:9px 0;display:flex;justify-content:space-between;gap:8px;align-items:center}
+.item{border-top:1px solid var(--line);padding:9px 0}
 .item small{color:var(--mut);display:block}
-.f{margin-bottom:10px}
+#vid{width:100%;max-height:300px;border-radius:10px;background:#000;margin-top:10px;display:none;object-fit:cover}
 #prev{max-width:100%;border-radius:8px;margin-top:8px;display:none}
+.pills{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.pill{font-size:12px;padding:4px 10px;border-radius:99px;border:1px solid var(--line);color:var(--mut)}
+.pill.on{background:var(--ok);border-color:var(--ok);color:#fff}
 #sum{font-size:13px;color:var(--mut);margin-bottom:8px}
+.hint{font-size:12px;color:var(--warn);margin-top:6px;display:none}
 </style>
 </head>
 <body>
@@ -47,22 +52,35 @@ label{display:block;font-size:12px;color:var(--mut);margin-bottom:3px}
 </div>
 
 <div class="card">
-  <h2>1 · Scan</h2>
-  <button class="p big" id="scan">Scan laptop QR / barcode</button>
+  <h2>1 · Scan the laptop box label</h2>
+  <div class="row">
+    <button class="p" id="live">Live scan</button>
+    <button class="p" id="photoBtn">Take photo</button>
+  </div>
   <input type="file" id="pic" accept="image/*" capture="environment" hidden>
-  <img id="prev" alt="Last scanned photo">
+  <video id="vid" playsinline muted></video>
+  <img id="prev" alt="Last photo">
   <canvas id="cv" hidden></canvas>
-  <div class="msg" id="smsg">Opens your camera. Photograph the QR code or barcode on the box or under the laptop. One photo per label.</div>
+  <div class="pills" id="pills"><span class="pill" data-k="serial">Serial</span><span class="pill" data-k="model">Model</span><span class="pill" data-k="part">Part no</span><span class="pill" data-k="mac">MAC</span></div>
+  <div class="msg" id="smsg">Live scan: point the camera at the label and slowly move along the barcodes until all four tick. Or take one clear photo of the label.</div>
+  <div class="row" style="margin-top:8px"><button id="ocrBtn" disabled>Read specs from label text</button></div>
   <div id="chips"></div>
   <div style="margin-top:10px"><label>Using a USB/Bluetooth scanner? Tap here and scan</label><input id="wedge" placeholder="scan appears here"></div>
 </div>
 
 <div class="card">
   <h2>2 · Confirm and add</h2>
-  <form id="f">
-    <div class="f"><label>Serial number *</label><input name="serial" required autocapitalize="characters"></div>
-    <div class="f"><label>Model</label><input name="model"></div>
-    <div class="row"><button class="p" type="submit" id="addBtn">Add to list</button><button type="button" id="clearf">Clear</button></div>
+  <form id="f" class="g">
+    <div class="full"><label>Serial number *</label><input name="serial" required autocapitalize="characters"></div>
+    <div class="full"><label>Model</label><input name="model"></div>
+    <div><label>Part no</label><input name="part"></div>
+    <div><label>MAC address</label><input name="mac"></div>
+    <div><label>CPU</label><input name="cpu"></div>
+    <div><label>RAM</label><input name="ram"></div>
+    <div><label>Storage</label><input name="storage"></div>
+    <div><label>OS</label><input name="os"></div>
+    <div class="full hint" id="hint">Fields with an orange border were read from printed text, which can contain mistakes. Check them against the label.</div>
+    <div class="full row"><button class="p" type="submit" id="addBtn">Add to list</button><button type="button" id="clearf">Clear</button></div>
   </form>
   <div class="msg" id="fmsg"></div>
 </div>
@@ -79,21 +97,233 @@ label{display:block;font-size:12px;color:var(--mut);margin-bottom:3px}
 </div>
 
 <script>
-const COLS=[["serial","Serial Number"],["model","Model"],["loc","Location"]];
+/* ============ settings ============ */
+const SUPABASE_URL="https://nxfsoraqzsrenktghlru.supabase.co";
+const SUPABASE_KEY="sb_publishable_UB76qxstx3KDuRwaIovSog_XF2SeB5E";
+const LOCS=["Mumbai","Bengaluru","Chennai","Gurugram"];
+const FIELDS=["serial","model","part","mac","cpu","ram","storage","os"];
+const COLS=[["serial","Serial Number"],["model","Model"],["part","Part No"],["mac","MAC Address"],["cpu","CPU"],["ram","RAM"],["storage","Storage"],["os","OS"],["loc","Location"],["date","Scanned On"]];
+
+/* ============ pure helpers (sorting codes and reading label text) ============ */
+//PURE-START
+/* Decide which field a scanned code belongs to. Returns [field,value] or null. */
+function classify(raw){
+  const v=String(raw||"").trim();
+  if(!v||/^https?:\/\//i.test(v))return null;              // shop / support QR codes
+  const u=v.toUpperCase().replace(/\s+/g,"");
+  if(/^([0-9A-F]{2}[:\-]){5}[0-9A-F]{2}$/.test(u)||(/^[0-9A-F]{12}$/.test(u)&&/[A-F]/.test(u)&&/\d/.test(u)))
+    return ["mac",u.replace(/[:\-]/g,"")];
+  if(/^\d{8,14}$/.test(u))return null;                       // EAN / UPC / product key id
+  if(u.includes("-")&&/^[A-Z0-9][A-Z0-9\-\/\.#]{5,40}$/.test(u))return [/^[A-Z]/.test(u)?"model":"part",u];
+  if(/^[A-Z0-9]{7,20}$/.test(u)&&/[A-Z]/.test(u)&&/\d/.test(u))return ["serial",u];
+  return null;
+}
+/* Read printed label text (OCR). Barcodes are more accurate, so these are only fallbacks. */
+function fixDigits(s){return s.toUpperCase().replace(/[@Q]/g,"0")}
+function parseLabelText(text){
+  const o={},L=String(text||"").split(/\r?\n/);
+  const line=re=>{for(const l of L){const m=l.match(re);if(m)return m[1].trim()}return ""};
+  let m;
+  const cpu=line(/CPU\s*[:;=]\s*(.+)/i);
+  if(cpu){let c=cpu.replace(/[^\w\s\-\.\(\)@]/g," ").replace(/\s+/g," ").trim().toUpperCase();
+    c=c.replace(/\b[1L]([3579])-(\d{4,5}[A-Z]{0,2})\b/,"I$1-$2");c=c.replace(/(\s+[A-Z0-9])+$/,"");if(c.length>=5)o.cpu=c}
+  const ram=line(/(?:^|[^A-Za-z])RAM\s*[:;=+]\s*(.+)/i);
+  if(ram&&(m=ram.match(/DDR\s*([2-5S])\s*[-:\s]*\s*(4|8|12|16|24|32|64)\s*[GC6]?/i)))o.ram="DDR"+m[1].toUpperCase().replace("S","5")+" "+m[2]+"GB";
+  const ssd=line(/(?:SSD|S5D|STORAGE)\s*[:;=+]\s*(.+)/i)||line(/\b((?:128|256|512|1024|2048)\d?\s*[GC6]?\s+22\d\d.*)/i);
+  if(ssd&&(m=ssd.match(/(128|256|512|1024|2048)/)))o.storage=(m[1]=="1024"?"1TB":m[1]=="2048"?"2TB":m[1]+"GB")+" SSD";
+  const os=line(/[O0]S\s*TYPE\s*[:;=]\s*(.+)/i);
+  if(os&&(m=os.match(/WIN\w*?\s*(11|10)?\s*(PRO|HOME)/i)))o.os="Windows "+(m[1]?m[1]+" ":"")+m[2][0].toUpperCase()+m[2].slice(1).toLowerCase();
+  if(m=String(text).match(/MODEL\s*#\s*[:.]?\s*([A-Z0-9@][A-Z0-9@\-\/]{5,30})/i)){const v=fixDigits(m[1]);if(/^[A-Z0-9][A-Z0-9\-\/]{5,30}$/.test(v))o.model=v}
+  if(m=String(text).match(/P\/N\s*#\s*[:.]?\s*([A-Z0-9@][A-Z0-9@\-]{5,30})/i)){const v=fixDigits(m[1]);if(/^[A-Z0-9]{3,}-[A-Z0-9]{4,}$/.test(v))o.part=v}
+  if(m=String(text).match(/S\/N\s*#?\s*[:.]?\s*([A-Z0-9@]{7,20})/i)){const v=fixDigits(m[1]);if(/^[A-Z0-9]{7,20}$/.test(v))o.serial=v}
+  if(m=String(text).match(/MAC\s*#?\s*[:.]?\s*([0-9A-FQ@O]{12})\b/i)){const v=fixDigits(m[1]).replace(/O/g,"0");if(/^[0-9A-F]{12}$/.test(v))o.mac=v}
+  return o;
+}
+//PURE-END
+
 const $=id=>document.getElementById(id);
 const F=()=>$("f").elements;
-let list=[],db=null,mode="loading";
-const LOCS=["Mumbai","Bengaluru","Chennai","Gurugram"];
+let list=[],sb=null;
 
-/* location is remembered on this phone */
+/* ============ form fields: remember where each value came from ============ */
+const src={};                       // field -> "barcode" | "ocr" | "manual"
+function refreshFlags(){
+  let any=false;
+  FIELDS.forEach(k=>{const on=src[k]=="ocr"&&F()[k].value;F()[k].classList.toggle("chk",!!on);if(on)any=true});
+  $("hint").style.display=any?"block":"none";
+  document.querySelectorAll(".pill").forEach(p=>p.classList.toggle("on",src[p.dataset.k]=="barcode"));
+}
+function setField(k,v,from){
+  const el=F()[k];if(!el||!v)return false;
+  const cur=el.value.trim();
+  if(from=="barcode"){ if(cur&&src[k]&&src[k]!="ocr")return false }       // barcode may replace empty or OCR values
+  else if(from=="ocr"){ if(cur)return false }                                // OCR only fills empty fields
+  el.value=v;src[k]=from;refreshFlags();return true;
+}
+$("f").addEventListener("input",e=>{if(e.target.name){src[e.target.name]=e.target.value?"manual":undefined;refreshFlags()}});
+
+/* ============ location is remembered on this phone ============ */
 try{const l=localStorage.getItem("assetScannerLoc");if(LOCS.includes(l))$("loc").value=l}catch(e){}
 $("loc").onchange=()=>{try{localStorage.setItem("assetScannerLoc",$("loc").value)}catch(e){}};
 
-/* ----- storage: Supabase (shared list) ----- */
-/* PASTE YOUR OWN VALUES HERE (Supabase > Project Settings > API) */
-const SUPABASE_URL="https://nxfsoraqzsrenktghlru.supabase.co";
-const SUPABASE_KEY="sb_publishable_UB76qxstx3KDuRwaIovSog_XF2SeB5E";
-let sb=null;
+/* ============ detected codes ============ */
+const found=new Set();
+function handleCode(raw,fmt){
+  raw=String(raw).trim();if(!raw||found.has(raw))return;found.add(raw);
+  const c=classify(raw);
+  if(c)setField(c[0],c[1],"barcode");
+  const chip=document.createElement("div");chip.className="chip";
+  const code=document.createElement("code");
+  code.textContent=raw+(fmt?"  ("+fmt+")":"")+(c?"  → "+c[0]:/^https?:/i.test(raw)?"  (link, ignored)":"");
+  chip.append(code);
+  const bar=document.createElement("div");bar.className="b";
+  [["serial","Serial"],["model","Model"],["part","Part no"],["mac","MAC"]].forEach(([k,l])=>{
+    const b=document.createElement("button");b.type="button";b.className="s";b.textContent="→ "+l;
+    b.onclick=()=>{F()[k].value=raw.toUpperCase();src[k]="manual";refreshFlags()};
+    bar.append(b);
+  });
+  chip.append(bar);$("chips").append(chip);
+  $("smsg").className="msg ok";$("smsg").textContent="Found "+found.size+" code(s).";
+  if(allFound()&&stream)stopLive("All four details found. Camera stopped.");
+}
+const allFound=()=>["serial","model","part","mac"].every(k=>src[k]=="barcode");
+
+/* ============ barcode reading (zxing-wasm + browser detector) ============ */
+const ZOPTS={formats:["Code128","Code39","Code93","EAN13","ITF","QRCode","DataMatrix"],tryHarder:true,tryRotate:false,tryInvert:false,maxNumberOfSymbols:10};
+const nativeDet=("BarcodeDetector" in window)?(()=>{try{return new BarcodeDetector()}catch(e){return null}})():null;
+const cv=$("cv"),vid=$("vid");
+const yieldUI=()=>new Promise(r=>setTimeout(r,0));
+async function readRegion(ctx,x,y,w,h){
+  try{return await ZXingWASM.readBarcodes(ctx.getImageData(x,y,w,h),ZOPTS)}catch(e){return []}
+}
+async function deepScan(){
+  const ctx=cv.getContext("2d",{willReadFrequently:true}),W=cv.width,H=cv.height;
+  if(nativeDet){try{(await nativeDet.detect(cv)).forEach(b=>handleCode(b.rawValue,b.format))}catch(e){}}
+  const passes=[[0,0,W,H]];
+  for(const hf of [14,10,7]){const bh=Math.round(H/hf),step=Math.round(bh/2);
+    for(const [xf,wf] of [[0.15,0.6],[0,1],[0.2,0.55],[0.1,0.5],[0.3,0.55]])
+      for(let y=0;y+bh<=H+step;y+=step)passes.push([Math.round(W*xf),Math.min(y,H-bh),Math.round(W*wf),bh]);}
+  const t0=Date.now();
+  for(let i=0;i<passes.length;i++){
+    if(allFound()||Date.now()-t0>25000)break;
+    const [x,y,w,h]=passes[i];
+    (await readRegion(ctx,x,y,w,h)).forEach(r=>handleCode(r.text,r.format));
+    if(i%6==0){$("smsg").className="msg";$("smsg").textContent="Reading barcodes… "+Math.round(100*i/passes.length)+"%";await yieldUI()}
+  }
+}
+
+/* ============ photo ============ */
+$("photoBtn").onclick=()=>{stopLive();$("pic").click()};
+$("pic").onchange=e=>{
+  const file=e.target.files[0];if(!file)return;
+  $("smsg").className="msg";$("smsg").textContent="Loading photo…";
+  const img=new Image();
+  img.onload=async()=>{
+    const s=Math.min(1,3264/Math.max(img.width,img.height));
+    cv.width=Math.round(img.width*s);cv.height=Math.round(img.height*s);
+    cv.getContext("2d",{willReadFrequently:true}).drawImage(img,0,0,cv.width,cv.height);
+    $("prev").src=img.src;$("prev").style.display="block";$("ocrBtn").disabled=false;
+    await deepScan();
+    const miss=["serial","model","part","mac"].filter(k=>src[k]!="barcode");
+    $("smsg").className="msg "+(miss.length?"":"ok");
+    $("smsg").textContent=miss.length?("Barcodes read. Not found: "+miss.join(", ")+". Tap 'Read specs from label text', scan again closer, or type them in."):"All four barcodes read.";
+    if(!$("ocrBtn").disabled)runOCR(true);
+  };
+  img.src=URL.createObjectURL(file);e.target.value="";
+};
+
+/* ============ live camera ============ */
+let stream=null,timer=null,busy=false,tick=0;
+$("live").onclick=async()=>{
+  if(stream){stopLive("Camera stopped.");return}
+  try{
+    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}},audio:false});
+    vid.srcObject=stream;vid.style.display="block";$("prev").style.display="none";await vid.play();
+    $("live").textContent="Stop camera";$("ocrBtn").disabled=false;
+    $("smsg").className="msg";$("smsg").textContent="Point at the label. Move slowly along the barcodes, keeping each one flat and sharp.";
+    timer=setInterval(liveTick,350);
+  }catch(e){
+    stream=null;$("smsg").className="msg bad";
+    $("smsg").textContent="Camera unavailable ("+(e.name||"error")+"). Allow camera access for this site, or use Take photo.";
+  }
+};
+function stopLive(msg){
+  if(timer){clearInterval(timer);timer=null}
+  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+  vid.style.display="none";$("live").textContent="Live scan";
+  if(msg){$("smsg").className="msg ok";$("smsg").textContent=msg}
+}
+function grabFrame(){
+  const s=Math.min(1,1920/vid.videoWidth);
+  cv.width=Math.round(vid.videoWidth*s);cv.height=Math.round(vid.videoHeight*s);
+  const ctx=cv.getContext("2d",{willReadFrequently:true});ctx.drawImage(vid,0,0,cv.width,cv.height);return ctx;
+}
+async function liveTick(){
+  if(busy||!stream||!vid.videoWidth)return;busy=true;
+  try{
+    const ctx=grabFrame();tick++;
+    let res=await readRegion(ctx,0,0,cv.width,cv.height);
+    if(!res.length||tick%3==0){ // also try a centre band, which helps with small barcodes
+      const bh=Math.round(cv.height*0.4);
+      res=res.concat(await readRegion(ctx,0,Math.round((cv.height-bh)/2),cv.width,bh));
+    }
+    res.forEach(r=>handleCode(r.text,r.format));
+  }catch(e){}
+  busy=false;
+}
+
+/* ============ read printed text (OCR) for specs and fallbacks ============ */
+let ocrBusy=false;
+$("ocrBtn").onclick=()=>runOCR(false);
+async function runOCR(auto){
+  if(ocrBusy)return;
+  if(stream&&vid.videoWidth){grabFrame()}
+  if(!cv.width)return;
+  ocrBusy=true;$("ocrBtn").disabled=true;
+  $("smsg").className="msg";$("smsg").textContent="Reading label text… the first time this downloads about 10 MB and can take a minute.";
+  let worker=null;
+  try{
+    worker=await Tesseract.createWorker("eng");
+    await worker.setParameters({tessedit_pageseg_mode:"6"});
+    const W=cv.width,H=cv.height,x0=Math.round(W*0.2),cw=Math.round(W*0.6);
+    const KEYS=/(?:^|[^A-Za-z])(CPU|RAM|SSD|HDD|MODEL|S\/N|P\/N|MAC|OS\s*TYPE)\b/gi;
+    // thin overlapping bands read much better than one big block when barcodes sit between the text lines
+    const bands=[0,0.13,0.26,0.39,0.52,0.65,0.8].map(a=>[a,Math.min(1,a+0.2)]);
+    async function readBands(invert){
+      let txt="",hits=0;
+      for(let i=0;i<bands.length;i++){
+        const y0=Math.round(H*bands[i][0]),ch=Math.round(H*(bands[i][1]-bands[i][0]));
+        const t=document.createElement("canvas");t.width=cw;t.height=ch;
+        const tc=t.getContext("2d",{willReadFrequently:true});
+        tc.drawImage(cv,x0,y0,cw,ch,0,0,cw,ch);
+        const d=tc.getImageData(0,0,cw,ch),p=d.data;
+        for(let k=0;k<p.length;k+=4){const g=p[k]*0.3+p[k+1]*0.59+p[k+2]*0.11;p[k]=p[k+1]=p[k+2]=invert?255-g:g}
+        tc.putImageData(d,0,0);
+        $("smsg").textContent="Reading label text… "+(invert?"":"(second pass) ")+"part "+(i+1)+" of "+bands.length;
+        const tx=(await worker.recognize(t)).data.text;
+        hits+=(tx.match(KEYS)||[]).length;txt+="\n"+tx;await yieldUI();
+      }
+      return {txt,hits};
+    }
+    let r=await readBands(true);                       // white text on a dark label (most laptop boxes)
+    if(r.hits<3){const r2=await readBands(false);if(r2.hits>r.hits)r=r2}   // black text on a light label
+    const text=r.txt;
+    const o=parseLabelText(text);let n=0;
+    ["cpu","ram","storage","os","model","part","serial","mac"].forEach(k=>{if(o[k]&&setField(k,o[k],"ocr"))n++});
+    $("smsg").className="msg "+(n?"ok":"");
+    $("smsg").textContent=n?("Filled "+n+" field(s) from the label text. Check the orange ones against the label."):"Could not read any extra text. You can type the details in.";
+  }catch(e){
+    $("smsg").className="msg bad";$("smsg").textContent="Text reading failed (needs internet). Barcode values are still used; type the rest.";
+  }
+  try{if(worker)await worker.terminate()}catch(e){}
+  ocrBusy=false;$("ocrBtn").disabled=false;
+}
+
+/* ============ scanner gun ============ */
+$("wedge").addEventListener("keydown",e=>{if(e.key=="Enter"){e.preventDefault();handleCode(e.target.value,"scanner");e.target.value=""}});
+
+/* ============ list, preview, filter ============ */
+const dateOf=ts=>ts?new Date(ts).toLocaleDateString("en-GB"):"";
 function shown(){const f=$("flt").value;return f?list.filter(a=>a.loc==f):list.slice()}
 function renderList(){
   const v=shown();
@@ -104,14 +334,16 @@ function renderList(){
   if(!v.length){const e=document.createElement("div");e.className="msg";e.textContent="No assets added for this location yet.";box.append(e)}
   v.forEach(a=>{
     const d=document.createElement("div");d.className="item";
-    const t=document.createElement("div");
     const b=document.createElement("b");b.textContent=a.serial;
-    const s=document.createElement("small");s.textContent=[a.model,a.loc].filter(Boolean).join(" · ");
-    t.append(b,s);
-    d.append(t);box.append(d);
+    const s=document.createElement("small");s.textContent=[a.model,a.part,a.loc].filter(Boolean).join(" · ");
+    d.append(b,s);box.append(d);
   });
 }
-function setList(arr){list=arr.sort((a,b)=>(b.ts||0)-(a.ts||0));renderList();if($("pv").style.display!="none")renderPreview()}
+function setList(arr){list=arr;renderList();if($("pv").style.display!="none")renderPreview()}
+function rows(){
+  return [COLS.map(c=>c[1])].concat(shown().sort((a,b)=>(a.loc||"").localeCompare(b.loc||"")||(a.ts||0)-(b.ts||0))
+    .map(a=>COLS.map(([k])=>k=="date"?dateOf(a.ts):(a[k]||""))));
+}
 function renderPreview(){
   const pv=$("pv");pv.textContent="";
   const t=document.createElement("table");t.style.cssText="width:100%;border-collapse:collapse;font-size:13px";
@@ -125,28 +357,41 @@ function renderPreview(){
     });
     t.append(tr);
   });
-  if(data.length==1){const tr=document.createElement("tr"),c=document.createElement("td");c.colSpan=4;c.textContent="No assets yet.";c.style.cssText="padding:10px;color:var(--mut)";tr.append(c);t.append(tr)}
+  if(data.length==1){const tr=document.createElement("tr"),c=document.createElement("td");c.colSpan=COLS.length+1;c.textContent="No assets yet.";c.style.cssText="padding:10px;color:var(--mut)";tr.append(c);t.append(tr)}
   pv.append(t);
 }
-function togglePreview(){
+$("pvBtn").onclick=()=>{
   const pv=$("pv"),open=pv.style.display=="none";
   pv.style.display=open?"block":"none";$("pvBtn").textContent=open?"Hide preview":"Preview file";
   if(open)renderPreview();
-}
+};
+$("flt").onchange=()=>{renderList();if($("pv").style.display!="none")renderPreview()};
+
+/* ============ Supabase ============ */
+const SELECT="serial,model,part,mac,cpu,ram,storage,os,loc,created_at";
+let legacyDb=false;   // true until update.sql has been run in Supabase
 async function loadList(){
-  const {data,error}=await sb.from("assets").select("serial,model,loc,created_at").order("created_at",{ascending:false}).limit(5000);
+  const q=cols=>sb.from("assets").select(cols).order("created_at",{ascending:false}).limit(5000);
+  let {data,error}=await q(legacyDb?"serial,model,loc,created_at":SELECT);
+  if(error&&/column/i.test(error.message)&&!legacyDb){legacyDb=true;({data,error}=await q("serial,model,loc,created_at"))}
   if(error){$("emsg").className="msg bad";$("emsg").textContent="Could not load the list: "+error.message;return}
-  setList(data.map(r=>({serial:r.serial,model:r.model||"",loc:r.loc,ts:Date.parse(r.created_at)})));
+  if(legacyDb){$("emsg").className="msg bad";$("emsg").textContent="Database not updated yet: only serial, model and location are saved. Ask the admin to run update.sql in Supabase."}
+  setList(data.map(r=>Object.assign({},r,{ts:Date.parse(r.created_at)})));
 }
 async function init(){
   if(SUPABASE_URL.startsWith("PASTE")){$("emsg").className="msg bad";$("emsg").textContent="Setup needed: add your Supabase URL and key in index.html (see README).";return}
   sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
   await loadList();
-  setInterval(loadList,15000); // pick up scans from other offices
+  setInterval(loadList,15000);                 // pick up scans from other offices
 }
 async function addAsset(o){
   if(!sb)throw new Error("not configured");
-  const {error}=await sb.from("assets").insert({serial:o.serial,model:o.model,loc:o.loc});
+  let row=legacyDb?{serial:o.serial,model:o.model,loc:o.loc}:o;
+  let {error}=await sb.from("assets").insert(row);
+  if(error&&/column/i.test(error.message)&&!legacyDb){      // database not updated yet: save the basics so scanning still works
+    legacyDb=true;row={serial:o.serial,model:o.model,loc:o.loc};
+    ({error}=await sb.from("assets").insert(row));
+  }
   if(error){
     if(error.code=="23505"){
       const {data}=await sb.from("assets").select("loc").eq("serial",o.serial).maybeSingle();
@@ -157,90 +402,39 @@ async function addAsset(o){
   await loadList();return {};
 }
 
-/* ----- decoding ----- */
-const cv=$("cv");
-const hints=new Map();hints.set(ZXing.DecodeHintType.TRY_HARDER,true);
-const zx=new ZXing.MultiFormatReader();zx.setHints(hints);
-const native=("BarcodeDetector" in window)?new BarcodeDetector():null;
-async function decode(canvas){
-  const out=new Set();
-  if(native){try{(await native.detect(canvas)).forEach(b=>out.add(b.rawValue))}catch(e){}}
-  if(!out.size){
-    const W=canvas.width,H=canvas.height;
-    const tries=[[0,0,W,H],[0,0,W*.6,H],[W*.4,0,W*.6,H],[0,0,W,H*.6],[0,H*.4,W,H*.6]];
-    for(const [x,y,w,h] of tries){
-      const c=document.createElement("canvas");c.width=Math.min(w,1800);c.height=Math.round(c.width*h/w);
-      c.getContext("2d").drawImage(canvas,x,y,w,h,0,0,c.width,c.height);
-      try{const r=zx.decode(new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(new ZXing.HTMLCanvasElementLuminanceSource(c))));out.add(r.getText());break}catch(e){}
-    }
-  }
-  return [...out];
+/* ============ add ============ */
+function resetForm(){
+  $("f").reset();found.clear();$("chips").textContent="";$("prev").style.display="none";
+  FIELDS.forEach(k=>src[k]=undefined);refreshFlags();
 }
-function candidates(raw){
-  const v=raw.trim(),c=[v];
-  try{const u=new URL(v);u.searchParams.forEach(x=>c.push(x));u.pathname.split("/").filter(Boolean).forEach(x=>c.push(x))}catch(e){}
-  for(const m of v.matchAll(/(?:S\/?N|SN|Serial|Service\s*Tag|SVC)\s*[:=#-]?\s*([A-Z0-9]{6,20})/gi))c.push(m[1]);
-  return [...new Set(c)].filter(x=>x.length>=4&&x.length<=120);
-}
-const found=new Set();
-function addCode(raw){
-  raw=raw.trim();if(!raw||found.has(raw))return;found.add(raw);
-  const best=candidates(raw).find(x=>/^[A-Z0-9]{6,20}$/i.test(x)&&/\d/.test(x)&&/[A-Z]/i.test(x))||"";
-  if(best&&!F().serial.value)F().serial.value=best.toUpperCase();
-  const chip=document.createElement("div");chip.className="chip";
-  const code=document.createElement("code");code.textContent=raw;chip.append(code);
-  const bar=document.createElement("div");bar.className="b";
-  [["serial","→ Serial"],["model","→ Model"]].forEach(([k,l])=>{
-    const btn=document.createElement("button");btn.type="button";btn.className="s";btn.textContent=l;
-    btn.onclick=()=>{F()[k].value=(k=="serial"&&best)?best.toUpperCase():raw};
-    bar.append(btn);
-  });
-  chip.append(bar);$("chips").append(chip);
-}
-
-/* ----- scan ----- */
-$("scan").onclick=()=>$("pic").click();
-$("pic").onchange=e=>{
-  const file=e.target.files[0];if(!file)return;
-  $("smsg").className="msg";$("smsg").textContent="Reading…";
-  const img=new Image();
-  img.onload=async()=>{
-    const s=Math.min(1,2400/Math.max(img.width,img.height));
-    cv.width=Math.round(img.width*s);cv.height=Math.round(img.height*s);
-    cv.getContext("2d").drawImage(img,0,0,cv.width,cv.height);
-    $("prev").src=img.src;$("prev").style.display="block";
-    const r=await decode(cv);
-    if(r.length){r.forEach(addCode);$("smsg").className="msg ok";$("smsg").textContent=r.length+" code(s) read. Check the serial number against the label."}
-    else{$("smsg").className="msg bad";$("smsg").textContent="No code found. Move closer, avoid glare, keep the code flat and sharp, then scan again. You can also type the serial."}
-  };
-  img.src=URL.createObjectURL(file);e.target.value="";
-};
-$("wedge").addEventListener("keydown",e=>{if(e.key=="Enter"){e.preventDefault();addCode(e.target.value);e.target.value=""}});
-
-/* ----- add ----- */
-function resetForm(){$("f").reset();found.clear();$("chips").textContent="";$("prev").style.display="none"}
 $("f").onsubmit=async e=>{
   e.preventDefault();
   if(!$("loc").value){$("fmsg").className="msg bad";$("fmsg").textContent="Select your location first.";$("loc").focus();return}
-  const o={serial:F().serial.value.trim().toUpperCase(),model:F().model.value.trim(),loc:$("loc").value,ts:Date.now()};
+  const o={loc:$("loc").value};
+  FIELDS.forEach(k=>{o[k]=F()[k].value.trim()});
+  o.serial=o.serial.toUpperCase();o.mac=o.mac.toUpperCase().replace(/[:\-\s]/g,"");
   $("addBtn").disabled=true;
   try{
     const r=await addAsset(o);
     if(r.dup){$("fmsg").className="msg bad";$("fmsg").textContent=o.serial+" is already in the list"+(r.dup.loc?" ("+r.dup.loc+")":"")+"."}
-    else{$("fmsg").className="msg ok";$("fmsg").textContent="Added "+o.serial+" to "+o.loc+". Scan the next laptop.";resetForm();$("smsg").className="msg";$("smsg").textContent="Ready for the next scan."}
-  }catch(err){$("fmsg").className="msg bad";$("fmsg").textContent="Could not save. You may need edit access to this page."}
+    else{
+      $("fmsg").className="msg ok";$("fmsg").textContent="Added "+o.serial+" to "+o.loc+". Scan the next laptop.";
+      resetForm();$("smsg").className="msg";$("smsg").textContent="Ready for the next scan.";
+    }
+  }catch(err){
+    $("fmsg").className="msg bad";
+    $("fmsg").textContent="Could not save: "+(err.message||"unknown error");
+  }
   $("addBtn").disabled=false;
 };
 $("clearf").onclick=()=>{resetForm();$("fmsg").textContent=""};
 
-$("pvBtn").onclick=togglePreview;
-$("flt").onchange=()=>{renderList();if($("pv").style.display!="none")renderPreview()};
-/* ----- export ----- */
-function rows(){return [COLS.map(c=>c[1])].concat(shown().sort((a,b)=>(a.loc||"").localeCompare(b.loc||"")||(a.ts||0)-(b.ts||0)).map(a=>COLS.map(c=>a[c[0]]||"")))}
-$("xl").onclick=async()=>{
+/* ============ export ============ */
+$("xl").onclick=()=>{
   if(!shown().length){$("emsg").className="msg bad";$("emsg").textContent="Nothing to export yet.";return}
   const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(rows());
-  ws["!cols"]=[{wch:22},{wch:30},{wch:14}];XLSX.utils.book_append_sheet(wb,ws,"New Asset Inventory");
+  ws["!cols"]=[{wch:20},{wch:22},{wch:20},{wch:15},{wch:20},{wch:10},{wch:12},{wch:16},{wch:12},{wch:12}];
+  XLSX.utils.book_append_sheet(wb,ws,"New Asset Inventory");
   const name="New-Asset-Inventory-"+new Date().toISOString().slice(0,10)+".xlsx";
   try{XLSX.writeFile(wb,name);$("emsg").className="msg ok";$("emsg").textContent="Excel file downloaded."}
   catch(err){$("emsg").className="msg bad";$("emsg").textContent="Download failed. Use Copy for Excel and paste into a sheet."}
@@ -251,7 +445,7 @@ $("cp").onclick=async()=>{
   try{await navigator.clipboard.writeText(tsv);$("emsg").className="msg ok";$("emsg").textContent="Copied. Paste into Excel or Google Sheets."}
   catch(e){$("emsg").className="msg bad";$("emsg").textContent="Copy was blocked by the browser."}
 };
-init();
+refreshFlags();init();
 </script>
 </body>
 </html>
