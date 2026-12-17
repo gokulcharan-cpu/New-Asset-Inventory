@@ -1,7 +1,18 @@
 -- Run this ONCE in Supabase: SQL Editor > New query > paste > Run
--- Fixes "permission denied for table assets" on both saving and loading.
+-- Fixes "permission denied for table assets" on both saving and loading, and adds the new columns.
+-- This one script is all you need: you do not have to run update.sql as well.
 -- Safe to run more than once. Gives the website view + add access only (no edit, no delete).
 
+-- Step 1: make sure all columns exist (this is what update.sql does; safe if they already exist)
+alter table public.assets
+  add column if not exists part    text,
+  add column if not exists mac     text,
+  add column if not exists cpu     text,
+  add column if not exists ram     text,
+  add column if not exists storage text,
+  add column if not exists os      text;
+
+-- Step 2: permissions
 grant usage on schema public to anon, authenticated;
 grant select, insert on table public.assets to anon, authenticated;
 
